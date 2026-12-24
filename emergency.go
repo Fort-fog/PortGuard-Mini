@@ -17,7 +17,7 @@ const trustedRootKeysPath = "/etc/portguard-mini/trusted-root-key-fingerprints"
 
 // These are observations from sshd's journal, not proof of a compromised root.
 // A key is trusted only if the administrator explicitly lists its fingerprint.
-var rootLoginRE = regexp.MustCompile(`Accepted (publickey|password|keyboard-interactive/pam) for root from (\S+) port \d+(?: ssh2(?:: (\S+) (SHA256:[A-Za-z0-9+/=]+))?)?`)
+var rootLoginRE = regexp.MustCompile(`^Accepted (publickey|password|keyboard-interactive(?:/pam)?|hostbased|gssapi-with-mic) for root from (\S+) port \d+(?: ssh2(?:: (\S+) (SHA256:[A-Za-z0-9+/=]+))?)?`)
 
 type rootLogin struct{ Method, IP, Fingerprint string }
 
@@ -174,7 +174,7 @@ func emergencyCheck() error {
 		return nil
 	}
 	// -o cat retains the SSH authentication fingerprint in the sshd message.
-	output, err := exec.Command("journalctl", "-t", "sshd", "--since", "-24 hours", "--no-pager", "-o", "cat", "-q").Output()
+	output, err := exec.Command("journalctl", "-t", "sshd", "-t", "sshd-session", "--since", "-24 hours", "--no-pager", "-o", "cat", "-q").Output()
 	if err != nil {
 		fmt.Println("WARN: cannot read SSH journal:", err)
 		return nil
