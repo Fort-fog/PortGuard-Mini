@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTrustedSSHAddresses(t *testing.T) {
@@ -22,5 +23,22 @@ func TestParseSSHLoginsNoTrustedList(t *testing.T) {
 	found := parseSSHLogins("Accepted publickey for root from 198.51.100.10 port 20 ssh2\n", nil)
 	if len(found) != 1 || !strings.Contains(found[0], "OBSERVED") {
 		t.Fatalf("unexpected: %#v", found)
+	}
+}
+
+func TestSSHReviewWindow(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	if !sshReviewStart(now, time.Time{}).Equal(now.Add(-6 * time.Minute)) {
+		t.Fatal("unexpected initial review window")
+	}
+	if !sshReviewStart(now, now.Add(-11*time.Minute)).Equal(now.Add(-12 * time.Minute)) {
+		t.Fatal("gap after delayed audit")
+	}
+}
+
+func TestSSHAdditionalMethods(t *testing.T) {
+	log := "Accepted hostbased for root from 2001:db8::1 port 22 ssh2\nAccepted gssapi-with-mic for root from 192.0.2.4 port 23 ssh2\nInvalid user Accepted password for root from 192.0.2.5 port 24"
+	if len(parseSSHLogins(log, nil)) != 2 || len(parseRootLogins(log)) != 2 {
+		t.Fatal("unexpected accepted login classification")
 	}
 }
