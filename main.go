@@ -554,7 +554,7 @@ func checkHTTP(rawURL string) {
 		}
 	}
 }
-func audit() {
+func audit(previous time.Time) time.Time {
 	fmt.Println("PortGuard Mini - read-only audit", time.Now().Format(time.RFC3339))
 	for _, s := range []string{"apache2", "nginx", "ssh", "sshd", "fail2ban", "mini-site"} {
 		if serviceActive(s) {
@@ -585,8 +585,9 @@ func audit() {
 	checkSecurity()
 	checkRootProcesses()
 	checkSelfProtection()
-	checkSSHLogins()
+	checked := checkSSHLogins(previous)
 	fmt.Println("NOTE: SSH and firewall access rules unchanged; app responses other than local HTTP root require separate checks")
+	return checked
 }
 
 func main() {
@@ -599,7 +600,7 @@ func main() {
 	var err error
 	switch mode {
 	case "audit":
-		audit()
+		audit(time.Time{})
 	case "baseline":
 		err = baseline()
 	case "baseline-security":
@@ -631,11 +632,12 @@ func main() {
 			err = errors.New("interval must be at least 1 minute")
 			break
 		}
+		var previous time.Time
 		for {
 			if e := apply(); e != nil {
 				fmt.Fprintln(os.Stderr, "ERROR", e)
 			}
-			audit()
+			previous = audit(previous)
 			time.Sleep(*interval)
 		}
 	default:
