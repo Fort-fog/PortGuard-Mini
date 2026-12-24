@@ -11,9 +11,10 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
-var acceptedSSH = regexp.MustCompile(`Accepted (?:publickey|password|keyboard-interactive/pam) for (\S+) from (\S+) port \d+`)
+var acceptedSSH = regexp.MustCompile(`^Accepted (?:publickey|password|keyboard-interactive(?:/pam)?|hostbased|gssapi-with-mic) for (\S+) from (\S+) port \d+`)
 
 const trustedSSHPath = "/etc/portguard-mini/trusted-ssh-ips"
 
@@ -57,10 +58,20 @@ func parseSSHLogins(log string, trusted map[string]bool) []string {
 	return lines
 }
 
-func checkSSHLogins() {
+func sshReviewStart(now, previous time.Time) time.Time {
+	start := now.Add(-6 * time.Minute)
+	if !previous.IsZero() && previous.Add(-time.Minute).Before(start) {
+		return previous.Add(-time.Minute)
+	}
+	return start
+}
+
+func checkSSHLogins(previous time.Time) time.Time {
+	now := time.Now()
+	start := sshReviewStart(now, previous)
 	if !tool("journalctl") {
 		fmt.Println("WARN SSH journalctl unavailable")
-		return
+		return previous
 	}
 	trust := make(map[string]bool)
 	if b, err := os.ReadFile(trustedSSHPath); err == nil {
@@ -68,19 +79,20 @@ func checkSSHLogins() {
 	} else if !os.IsNotExist(err) {
 		fmt.Println("WARN SSH trusted list unreadable:", err)
 	}
-	out, err := exec.Command("journalctl", "-t", "sshd", "--since", "-6 minutes", "--no-pager", "-o", "cat", "-q").Output()
+	out, err := exec.Command("journalctl", "-t", "sshd", "-t", "sshd-session", "--since", "@"+strconv.FormatInt(start.Unix(), 10), "--no-pager", "-o", "cat", "-q").Output()
 	if err != nil {
 		fmt.Println("WARN SSH login journal:", err)
-		return
+		return previous
 	}
 	findings := parseSSHLogins(string(out), trust)
 	if len(findings) == 0 {
-		fmt.Println("SSH LOGIN REVIEW: no accepted logins in last 6 minutes")
-		return
+		fmt.Println("SSH LOGIN REVIEW: no accepted logins since", start.Format(time.RFC3339))
+		return now
 	}
 	for _, line := range findings {
 		fmt.Println(line)
 	}
+	return now
 }
 
 func checkSelfProtection() {
